@@ -47,21 +47,32 @@ function deGoogle(g, hechas) {
   const todoElDia = !!g.inicio?.date;
   const ini = todoElDia ? null : new Date(g.inicio.dateTime), fin = todoElDia ? null : new Date(g.fin?.dateTime || g.inicio.dateTime);
   const tipo = TIPOS[g.hub?.hubTipo] ? g.hub.hubTipo : detectarTipo(g.titulo);
+  const fecha = todoElDia ? g.inicio.date : iso(ini);
+  // Último día: en Google el fin de un evento de día entero es el día siguiente (exclusivo)
+  let fechaFin = '', horaFin = '';
+  if (todoElDia) { const u = g.fin?.date ? mover(g.fin.date, -1) : fecha; if (u > fecha) fechaFin = u; }
+  else {
+    const ult = hora(fin) === '00:00' && fin > ini ? new Date(fin - 60000) : fin; // acaba a medianoche → cuenta el día anterior
+    if (iso(ult) > fecha) fechaFin = iso(ult);
+    horaFin = hora(fin) === '00:00' && fin > ini ? '23:59' : hora(fin);
+  }
   return {
     id: 'g:' + g.id, googleId: g.id, _google: true,
-    titulo: g.titulo, fecha: todoElDia ? g.inicio.date : iso(ini), todoElDia,
-    ini: todoElDia ? '' : hora(ini), fin: todoElDia ? '' : (iso(fin) === iso(ini) ? hora(fin) : '23:59'),
+    titulo: g.titulo, fecha, fechaFin, todoElDia,
+    ini: todoElDia ? '' : hora(ini), fin: todoElDia ? '' : horaFin,
     tipo, color: g.hub?.hubColor || TIPOS[tipo].color,
     importancia: g.hub?.hubImportancia || (['tarea', 'examen'].includes(tipo) ? 'alta' : 'media'),
     lugar: g.lugar, descripcion: g.descripcion, avisos: [], hecha: !!hechas[g.id],
   };
 }
+const mover = (f, n) => { const [a, m, d] = f.split('-').map(Number); return iso(new Date(a, m - 1, d + n)); };
 function aGoogle(e) {
-  const sig = (f) => { const [a, m, d] = f.split('-').map(Number); return iso(new Date(a, m - 1, d + 1)); };
+  const ultimo = e.fechaFin && e.fechaFin > e.fecha ? e.fechaFin : e.fecha;
+  const varios = ultimo !== e.fecha;
   return {
     summary: e.titulo, location: e.lugar || '', description: e.descripcion || '',
     start: e.todoElDia || !e.ini ? { date: e.fecha } : { dateTime: `${e.fecha}T${e.ini}:00`, timeZone: ZONA },
-    end: e.todoElDia || !e.ini ? { date: sig(e.fecha) } : { dateTime: `${e.fecha}T${(e.fin && e.fin > e.ini ? e.fin : e.ini)}:00`, timeZone: ZONA },
+    end: e.todoElDia || !e.ini ? { date: mover(ultimo, 1) } : { dateTime: `${ultimo}T${(e.fin && (varios || e.fin > e.ini) ? e.fin : e.ini)}:00`, timeZone: ZONA },
     extendedProperties: { private: { hubTipo: e.tipo || 'evento', hubImportancia: e.importancia || 'media', hubColor: e.color || '' } },
   };
 }

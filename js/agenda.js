@@ -2,6 +2,7 @@
    AGENDA: lo que sale en «Prioridades de hoy»
    Sale del calendario: recordatorios, tareas/entregas y
    exámenes del día (y cualquier evento de importancia alta).
+   Los de varios días salen todos los días que duran.
    Lo que se quedó sin hacer en los últimos 7 días aparece
    como atrasado hasta que lo marques.
    ========================================================= */
@@ -16,6 +17,12 @@ const escribir = (l) => { try { localStorage.setItem(K, JSON.stringify(l)); } ca
 const nuevoId = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
 const PESO = { alta: 0, media: 1, baja: 2 };
 
+/** Último día de un evento (los de varios días tienen fechaFin) */
+export const finDe = (e) => (e.fechaFin && e.fechaFin > e.fecha ? e.fechaFin : e.fecha);
+/** ¿El evento ocupa ese día? */
+export const cubre = (e, dia) => e.fecha <= dia && dia <= finDe(e);
+export const esLargo = (e) => finDe(e) !== e.fecha;
+
 export const esPrioridad = (e) => TIPOS_PRIORIDAD.includes(e.tipo) || e.importancia === 'alta';
 /** Eventos de la app, de Google Calendar y del calendario del instituto */
 export const eventos = () => [...leer(), ...eventosGoogle(), ...eventosInstituto()];
@@ -23,8 +30,8 @@ export const eventos = () => [...leer(), ...eventosGoogle(), ...eventosInstituto
 export function prioridades(fecha = iso()) {
   const desde = iso(sumarDias(new Date(), -7));
   const hoy = fecha === iso();
-  return eventos().filter((e) => esPrioridad(e) && (e.fecha === fecha || (hoy && e.fecha < fecha && e.fecha >= desde && !e.hecha && e.tipo !== 'examen')))
-    .map((e) => ({ ...e, atrasada: e.fecha < fecha }))
+  return eventos().filter((e) => esPrioridad(e) && (cubre(e, fecha) || (hoy && finDe(e) < fecha && finDe(e) >= desde && !e.hecha && e.tipo !== 'examen')))
+    .map((e) => ({ ...e, atrasada: finDe(e) < fecha }))
     .sort((a, b) => (a.hecha - b.hecha) || (b.atrasada - a.atrasada) || (PESO[a.importancia] ?? 1) - (PESO[b.importancia] ?? 1) || (a.ini || '99').localeCompare(b.ini || '99'));
 }
 
@@ -37,10 +44,12 @@ export function marcarHecha(id, hecha) {
 /** Crea un evento (lo usa Elena). Devuelve el evento guardado. */
 export function crearEvento(d) {
   const todoElDia = d.todoElDia ?? !d.ini;
+  const fecha = d.fecha || iso();
+  const fechaFin = /^\d{4}-\d{2}-\d{2}$/.test(d.fechaFin || '') && d.fechaFin > fecha ? d.fechaFin : '';
   const e = {
     id: nuevoId(), creado: new Date().toISOString(),
-    titulo: String(d.titulo || 'Sin título').trim(), fecha: d.fecha || iso(), todoElDia,
-    ini: todoElDia ? '' : d.ini, fin: todoElDia ? '' : (d.fin && d.fin > d.ini ? d.fin : sumarHora(d.ini)),
+    titulo: String(d.titulo || 'Sin título').trim(), fecha, fechaFin, todoElDia,
+    ini: todoElDia ? '' : d.ini, fin: todoElDia ? '' : (d.fin && (fechaFin || d.fin > d.ini) ? d.fin : sumarHora(d.ini)),
     tipo: d.tipo || 'recordatorio', color: d.color || colorDe(d.tipo || 'recordatorio'), importancia: d.importancia || 'media',
     lugar: d.lugar || '', descripcion: d.descripcion || '', avisos: [],
   };

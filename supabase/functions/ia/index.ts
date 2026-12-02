@@ -23,6 +23,7 @@ const HERRAMIENTAS = [{
       parameters: { type: "OBJECT", properties: {
         titulo: S("Título corto, por ejemplo «Entregar la práctica de Android»."),
         fecha: FECHA,
+        fecha_fin: S("Último día AAAA-MM-DD si dura varios días (un viaje de lunes a miércoles: fecha = lunes, fecha_fin = miércoles). Omitir si es de un solo día."),
         ini: S("Hora de inicio HH:MM. Solo si se dice una hora."),
         fin: S("Hora de fin HH:MM. Solo si se dice."),
         tipo: S("Tipo de evento", { enum: ["recordatorio", "tarea", "examen", "cita", "clase", "evento", "deporte"] }),

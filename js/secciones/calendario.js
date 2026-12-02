@@ -3,6 +3,8 @@
    Vistas Día / Semana / Mes, crear y editar eventos (nombre,
    tipo, horas, importancia, avisos, color, ubicación y
    descripción) y resumen por tipo según la vista.
+   Eventos de varios días (fecha + fechaFin) y arrastrar para
+   mover o crear (ver cal-arrastre.js).
    Preparado para sincronizar con Google Calendar más adelante.
    ========================================================= */
 import { tarjeta, rejilla, esc } from '../ui.js';
@@ -14,6 +16,8 @@ import { eventosGoogle, conectadoGoogle, estadoGoogle, conectarGoogle, desconect
 import { usuarioActual } from '../nube.js';
 import { eventosInstituto, conectadoInstituto, confInstituto, conectarInstituto, desconectarInstituto, sincronizarInstituto, marcarHechaInstituto } from '../instituto.js';
 import { celebrar, felicitar } from '../celebrar.js';
+import { finDe, cubre, esLargo } from '../agenda.js';
+import { activarArrastre } from '../cal-arrastre.js';
 
 const H_INI = 7, H_FIN = 24, ALTO = 48;
 const COLORES = ['cielo', 'lavanda', 'menta', 'melocoton', 'rosa', 'limon'];
@@ -57,7 +61,14 @@ function rango() {
   if (estado.vista === 'semana') { const l = lunesDe(f); return [l, sumar(l, 6)]; }
   return [new Date(f.getFullYear(), f.getMonth(), 1), new Date(f.getFullYear(), f.getMonth() + 1, 0)];
 }
-const enRango = (e, [a, b]) => e.fecha >= iso(a) && e.fecha <= iso(b);
+const enRango = (e, [a, b]) => e.fecha <= iso(b) && finDe(e) >= iso(a);
+const entreDias = (a, b) => Math.round((deIso(b) - deIso(a)) / 864e5);
+const fCorta = fmt({ weekday: 'short', day: 'numeric', month: 'short' });
+/** «Lun 7 – mié 9 dic» o «Lun 7 dic · 10:00» */
+function cuandoTexto(e) {
+  if (esLargo(e)) return `${cap(fCorta.format(deIso(e.fecha)))}${e.ini && !e.todoElDia ? ' ' + e.ini : ''} – ${fCorta.format(deIso(finDe(e)))}${e.fin && !e.todoElDia ? ' ' + e.fin : ''}`;
+  return cap(fCorta.format(deIso(e.fecha))) + (e.ini && !e.todoElDia ? ' · ' + e.ini : '');
+}
 
 function tituloRango([a, b]) {
   if (estado.vista === 'dia') return cap(fmt({ weekday: 'long', day: 'numeric', month: 'long' }).format(a));
@@ -67,7 +78,9 @@ function tituloRango([a, b]) {
 }
 
 /* ---------- Pintado ---------- */
+let mantenerScroll = false;
 function pintar() {
+  const scPrevio = el.querySelector('.cal-cuerpo')?.scrollTop;
   const r = rango();
   const visibles = eventos.filter((e) => enRango(e, r));
 
@@ -92,26 +105,27 @@ function pintar() {
     ${resumen ? `<div class="resumen-vista"><span class="cifra-sub">${estado.vista === 'dia' && iso(estado.fecha) !== iso(new Date()) ? 'Ese día' : texto}:</span>${resumen}</div>` : ''}`;
 
   const cuerpo = estado.vista === 'mes' ? vistaMes(r) : vistaHoras(r);
-  const proximos = eventos.filter((e) => e.fecha >= iso(new Date())).sort((a, b) => (a.fecha + (a.ini || '')).localeCompare(b.fecha + (b.ini || ''))).slice(0, 5);
+  const proximos = eventos.filter((e) => finDe(e) >= iso(new Date())).sort((a, b) => (a.fecha + (a.ini || '')).localeCompare(b.fecha + (b.ini || ''))).slice(0, 5);
 
   el.innerHTML = rejilla(
     tarjeta({ titulo: tituloRango(r), icono: 'calendario', color: 'cielo', ancho: '2', clase: 'cal-principal', contenido: cabecera + cuerpo }),
     tarjeta({ titulo: cap(fmt({ month: 'long', year: 'numeric' }).format(estado.fecha)), icono: 'calendario', color: 'lavanda', contenido: `
       <div class="mini-mes">${mes(estado.fecha, (d) => {
         const f = iso(new Date(estado.fecha.getFullYear(), estado.fecha.getMonth(), d));
-        return (eventos.some((e) => e.fecha === f && e.tipo === 'examen') ? 'c-rosa ' : eventos.some((e) => e.fecha === f && e.tipo !== 'clase' && e.tipo !== 'deporte') ? 'c-cielo ' : '') + (f === iso(estado.fecha) ? 'sel' : '');
+        return (eventos.some((e) => cubre(e, f) && e.tipo === 'examen') ? 'c-rosa ' : eventos.some((e) => cubre(e, f) && e.tipo !== 'clase' && e.tipo !== 'deporte') ? 'c-cielo ' : '') + (f === iso(estado.fecha) ? 'sel' : '');
       })}</div>
       <p class="cifra-sub" style="margin-top:10px">Próximos</p>
       <ul class="lista-d">${proximos.map((e, j) => `<li style="--j:${j}" data-ev="${e.id}" class="clicable">
         <span class="prioridad" style="background:var(--${e.color}-f)"></span>
-        <div class="principal"><strong>${esc(e.titulo)}</strong><small>${cap(fmt({ weekday: 'short', day: 'numeric', month: 'short' }).format(deIso(e.fecha)))}${e.ini && !e.todoElDia ? ' · ' + e.ini : ''}</small></div>
+        <div class="principal"><strong>${esc(e.titulo)}</strong><small>${cuandoTexto(e)}</small></div>
         ${e.importancia === 'alta' ? '<span class="etq c-rosa">Importante</span>' : ''}</li>`).join('')}</ul>` }),
   );
   el.querySelector('.cal-principal h3').textContent = 'Calendario';
   conectar();
   animarNumeros(el, 100);
   const sc = el.querySelector('.cal-cuerpo');
-  if (sc) sc.scrollTop = Math.max(0, (Math.max(new Date().getHours(), 9) - H_INI - 2) * ALTO);
+  if (sc) sc.scrollTop = mantenerScroll && scPrevio != null ? scPrevio : Math.max(0, (Math.max(new Date().getHours(), 9) - H_INI - 2) * ALTO);
+  mantenerScroll = false;
 }
 
 function vistaHoras([a]) {
@@ -119,12 +133,18 @@ function vistaHoras([a]) {
   const hoy = iso(new Date());
   const cols = dias.length;
   const cab = dias.map((d) => `<div class="${iso(d) === hoy ? 'hoy' : ''}" data-dia="${iso(d)}">${fmt({ weekday: 'short' }).format(d)}<b>${d.getDate()}</b></div>`).join('');
-  const todoDia = dias.map((d) => `<div class="cal-todo-dia">${eventos.filter((e) => e.fecha === iso(d) && e.todoElDia).map((e) =>
-    `<span class="pildora c-${e.color} ${e.hecha ? 'hecha' : ''}" data-ev="${e.id}">${e.hecha ? '✓ ' : e.importancia === 'alta' ? '● ' : ''}${esc(e.titulo)}</span>`).join('')}</div>`).join('');
+  // Fila «Todo el día»: eventos de día entero y de varios días, como barras que cruzan los días
+  const d0 = iso(dias[0]), dN = iso(dias[cols - 1]);
+  const arriba = eventos.filter((e) => (e.todoElDia || esLargo(e)) && e.fecha <= dN && finDe(e) >= d0);
+  const piezas = carriles(arriba, d0, cols);
+  const nFilas = Math.max(1, ...piezas.map((p) => p.c + 1));
+  const todoDia = `<div class="cal-todo" style="grid-template-columns:repeat(${cols}, minmax(0, 1fr));grid-template-rows:repeat(${nFilas}, 22px)">
+    ${dias.map((d, i) => `<div class="cal-todo-celda" data-dia="${iso(d)}" style="grid-column:${i + 1}"></div>`).join('')}
+    ${piezas.map((p) => barra(p)).join('')}</div>`;
 
   let j = 0;
   const columnas = dias.map((d) => {
-    const lista = eventos.filter((e) => e.fecha === iso(d) && !e.todoElDia).sort((x, y) => aMin(x.ini) - aMin(y.ini));
+    const lista = eventos.filter((e) => e.fecha === iso(d) && !e.todoElDia && !esLargo(e)).sort((x, y) => aMin(x.ini) - aMin(y.ini));
     // Reparto en carriles cuando se solapan
     const carriles = [];
     lista.forEach((e) => {
@@ -151,21 +171,48 @@ function vistaHoras([a]) {
   </div>`;
 }
 
+/** Reparte los eventos de un tramo de días en filas sin que se pisen (los largos primero) */
+function carriles(lista, d0, n) {
+  const fin = [];
+  return lista
+    .map((e) => ({ e, s: Math.max(0, entreDias(d0, e.fecha)), f: Math.min(n - 1, entreDias(d0, finDe(e))) }))
+    .sort((x, y) => (y.f - y.s) - (x.f - x.s) || x.s - y.s || (x.e.todoElDia ? -1 : 0) - (y.e.todoElDia ? -1 : 0) || aMin(x.e.ini) - aMin(y.e.ini))
+    .map((p) => {
+      let c = fin.findIndex((u) => u < p.s);
+      if (c < 0) { c = fin.length; fin.push(-1); }
+      fin[c] = p.f;
+      return { ...p, c, corteIzq: p.e.fecha < iso(sumar(deIso(d0), p.s)), corteDer: finDe(p.e) > iso(sumar(deIso(d0), p.f)) };
+    });
+}
+
+function barra(p, fila = p.c + 1) {
+  const e = p.e;
+  const hora = e.ini && !e.todoElDia && !p.corteIzq ? e.ini + ' ' : '';
+  return `<span class="pildora c-${e.color} ${e.hecha ? 'hecha' : ''} ${p.f > p.s || esLargo(e) ? 'larga' : ''} ${p.corteIzq ? 'corte-izq' : ''} ${p.corteDer ? 'corte-der' : ''}" data-ev="${e.id}" title="${esc(e.titulo)}"
+    style="grid-column:${p.s + 1} / ${p.f + 2};grid-row:${fila}">${e.hecha ? '✓ ' : e.importancia === 'alta' ? '● ' : ''}${p.corteIzq ? '‹ ' : ''}${hora}${esc(e.titulo)}</span>`;
+}
+
 function vistaMes([a, b]) {
   const ini = lunesDe(a), hoy = iso(new Date());
   const celdas = [];
   for (let d = ini; d <= b || celdas.length % 7; d = sumar(d, 1)) celdas.push(d);
+  const MAX = 3;
+  const semanas = [];
+  for (let k = 0; k < celdas.length; k += 7) {
+    const dias = celdas.slice(k, k + 7), d0 = iso(dias[0]), d6 = iso(dias[6]);
+    const piezas = carriles(eventos.filter((e) => e.fecha <= d6 && finDe(e) >= d0), d0, 7);
+    // Lo que no cabe en 3 filas se cuenta como «+N más» en cada día
+    const ocultos = Array(7).fill(0);
+    piezas.filter((p) => p.c >= MAX).forEach((p) => { for (let i = p.s; i <= p.f; i++) ocultos[i]++; });
+    semanas.push(`<div class="cal-mes-sem">
+      ${dias.map((d, i) => `<div class="cal-mes-d ${d.getMonth() !== a.getMonth() ? 'fuera' : ''} ${iso(d) === hoy ? 'hoy' : ''}" data-dia="${iso(d)}" style="grid-column:${i + 1};--j:${k + i}"><span class="num">${d.getDate()}</span></div>`).join('')}
+      ${piezas.filter((p) => p.c < MAX).map((p) => barra(p, p.c + 2)).join('')}
+      ${ocultos.map((n, i) => n ? `<span class="mas" data-dia="${iso(dias[i])}" style="grid-column:${i + 1}">+${n} más</span>` : '').join('')}
+    </div>`);
+  }
   return `<div class="cal-mes">
-    ${['lun', 'mar', 'mié', 'jue', 'vie', 'sáb', 'dom'].map((n) => `<div class="cal-mes-ds">${n}</div>`).join('')}
-    ${celdas.map((d, k) => {
-      const lista = eventos.filter((e) => e.fecha === iso(d)).sort((x, y) => (x.todoElDia ? -1 : 0) - (y.todoElDia ? -1 : 0) || aMin(x.ini) - aMin(y.ini));
-      const max = 3;
-      return `<div class="cal-mes-d ${d.getMonth() !== a.getMonth() ? 'fuera' : ''} ${iso(d) === hoy ? 'hoy' : ''}" data-dia="${iso(d)}" style="--j:${k}">
-        <span class="num">${d.getDate()}</span>
-        ${lista.slice(0, max).map((e) => `<span class="pildora c-${e.color}" data-ev="${e.id}">${e.importancia === 'alta' ? '● ' : ''}${e.ini && !e.todoElDia ? e.ini + ' ' : ''}${esc(e.titulo)}</span>`).join('')}
-        ${lista.length > max ? `<span class="mas">+${lista.length - max} más</span>` : ''}
-      </div>`;
-    }).join('')}
+    <div class="cal-mes-cab">${['lun', 'mar', 'mié', 'jue', 'vie', 'sáb', 'dom'].map((n) => `<div class="cal-mes-ds">${n}</div>`).join('')}</div>
+    ${semanas.join('')}
   </div>`;
 }
 
@@ -191,10 +238,60 @@ function conectar() {
     abrirEditor({ fecha: c.dataset.dia, ini: hh(min), fin: hh(min + 60) });
   });
   // Clic en un día del mes o de la cabecera: vista día
-  el.querySelectorAll('.cal-mes-d, .semana-cab [data-dia]').forEach((c) => c.onclick = () => { estado.fecha = deIso(c.dataset.dia); estado.vista = 'dia'; pintar(); });
+  el.querySelectorAll('.cal-mes-d, .cal-mes .mas, .semana-cab [data-dia]').forEach((c) => c.onclick = () => { estado.fecha = deIso(c.dataset.dia); estado.vista = 'dia'; pintar(); });
   el.querySelectorAll('.mini-mes .d:not(.vacio)').forEach((c) => c.onclick = () => {
     estado.fecha = new Date(estado.fecha.getFullYear(), estado.fecha.getMonth(), +c.textContent); estado.vista = 'dia'; pintar();
   });
+  // Arrastrar: mover eventos o crear uno nuevo con el rango arrastrado
+  const zona = el.querySelector('.cal-principal');
+  if (zona) activarArrastre(zona, {
+    alto: ALTO, hIni: H_INI, finDe,
+    eventoDe: (id) => { const v = eventos.find((x) => x.id === id); return v && (v._propio || v._google) ? v : null; },
+    mover: moverEvento,
+    crear: (b) => abrirEditor({ ini: '10:00', fin: '11:00', ...b }),
+  });
+}
+
+/* ---------- Guardar ---------- */
+const CAMPOS = ['titulo', 'fecha', 'fechaFin', 'todoElDia', 'ini', 'fin', 'tipo', 'color', 'importancia', 'lugar', 'descripcion', 'avisos'];
+const filaDe = (e) => Object.fromEntries(CAMPOS.map((k) => [k, e[k] ?? (k === 'avisos' ? [] : k === 'todoElDia' ? false : '')]));
+
+/** Guarda en la app y/o en Google según de dónde venga el evento */
+async function guardarFila(e, fila) {
+  if (e._google) await actualizarEnGoogle(e.googleId, fila);
+  else if (e._propio) {
+    await datos.actualizar('eventos', e._propio, fila);
+    if (e.googleId) actualizarEnGoogle(e.googleId, fila).catch(() => {});
+  } else {
+    const nuevoEv = await datos.crear('eventos', fila);
+    subirAGoogle(nuevoEv).then((googleId) => googleId && datos.actualizar('eventos', nuevoEv.id, { googleId }));
+  }
+}
+
+async function moverEvento(ev, cambios) {
+  const antes = filaDe(ev), ref = { _propio: ev._propio, _google: ev._google, googleId: ev.googleId };
+  const fila = { ...antes, ...cambios };
+  Object.assign(ev, cambios); mantenerScroll = true; pintar(); // se ve al momento
+  try { await guardarFila(ref, fila); }
+  catch (err) { avisoFlotante(`No se ha podido mover: ${err.message}`); }
+  await cargarEventos(); mantenerScroll = true; pintar();
+  const dia = fmt({ weekday: 'long', day: 'numeric' }).format(deIso(fila.fecha));
+  avisoFlotante(`«${fila.titulo}» movido al ${dia}${fila.ini && !fila.todoElDia && !esLargo(fila) ? ' a las ' + fila.ini : ''}`, async () => {
+    try { await guardarFila(ref, antes); } catch (err) { avisoFlotante(err.message); }
+    await cargarEventos(); mantenerScroll = true; pintar();
+  });
+}
+
+function avisoFlotante(texto, deshacer) {
+  document.querySelector('.aviso-flotante.cal-aviso')?.remove();
+  const a = document.createElement('div');
+  a.className = 'aviso-flotante cristal cal-aviso';
+  a.innerHTML = `<span>${esc(texto)}</span>${deshacer ? '<button type="button" class="boton">Deshacer</button>' : ''}`;
+  a.querySelector('button')?.addEventListener('click', () => { a.remove(); deshacer(); });
+  document.body.append(a);
+  const quitar = () => { a.remove(); removeEventListener('hashchange', quitar); };
+  addEventListener('hashchange', quitar);
+  setTimeout(quitar, 6000);
 }
 
 /* ---------- Editor de eventos ---------- */
@@ -215,7 +312,7 @@ function abrirEditor(ev = {}) {
       <div class="grupo"><p class="grupo-titulo">Tipo</p>
         <div class="chips">${Object.entries(TIPOS).map(([k, t]) => `<button type="button" class="chip-opcion ${e.tipo === k ? 'activo' : ''}" data-tipo="${k}">${t.nombre}</button>`).join('')}</div></div>
       <div class="grupo"><p class="grupo-titulo">Cuándo</p>
-        <input class="campo" type="date" name="fecha" value="${e.fecha}" required>
+        <div class="fila fechas-ev"><label>Empieza<input class="campo" type="date" name="fecha" value="${e.fecha}" required></label><label>Termina<input class="campo" type="date" name="fechaFin" value="${e.fechaFin && e.fechaFin > e.fecha ? e.fechaFin : e.fecha}" min="${e.fecha}" required></label></div>
         <label class="fila"><input type="checkbox" name="todoElDia" ${e.todoElDia ? 'checked' : ''}> Todo el día</label>
         <div class="fila horas-ev" ${e.todoElDia ? 'hidden' : ''}><input class="campo" type="time" name="ini" value="${e.ini || '10:00'}"> – <input class="campo" type="time" name="fin" value="${e.fin || '11:00'}"></div></div>
       <div class="grupo"><p class="grupo-titulo">Importancia</p>
@@ -234,6 +331,15 @@ function abrirEditor(ev = {}) {
     </form>`;
   const f = dlg.querySelector('form');
   f.todoElDia.onchange = () => { dlg.querySelector('.horas-ev').hidden = f.todoElDia.checked; };
+  // Si cambias el inicio, el fin se mueve con él (mantiene la duración)
+  let inicioPrevio = f.fecha.value;
+  f.fecha.onchange = () => {
+    if (f.fecha.value && inicioPrevio && f.fechaFin.value) {
+      const dur = Math.max(0, entreDias(inicioPrevio, f.fechaFin.value));
+      f.fechaFin.value = iso(sumar(deIso(f.fecha.value), dur));
+    }
+    f.fechaFin.min = f.fecha.value; inicioPrevio = f.fecha.value;
+  };
   dlg.querySelectorAll('[data-tipo]').forEach((b) => b.onclick = () => {
     e.tipo = b.dataset.tipo; e.color = TIPOS[e.tipo].color;
     if (nuevo && e.tipo === 'recordatorio' && !f.todoElDia.checked) { f.todoElDia.checked = true; f.todoElDia.onchange(); }
@@ -250,23 +356,15 @@ function abrirEditor(ev = {}) {
 
   f.onsubmit = async (x) => {
     x.preventDefault();
+    const fechaFin = f.fechaFin.value > f.fecha.value ? f.fechaFin.value : '';
     const fila = {
-      titulo: f.titulo.value.trim(), fecha: f.fecha.value, todoElDia: f.todoElDia.checked,
-      ini: f.todoElDia.checked ? '' : f.ini.value, fin: f.todoElDia.checked ? '' : (f.fin.value > f.ini.value ? f.fin.value : f.ini.value),
+      titulo: f.titulo.value.trim(), fecha: f.fecha.value, fechaFin, todoElDia: f.todoElDia.checked,
+      ini: f.todoElDia.checked ? '' : f.ini.value, fin: f.todoElDia.checked ? '' : (fechaFin || f.fin.value > f.ini.value ? f.fin.value : f.ini.value),
       tipo: e.tipo, color: e.color, importancia: e.importancia, lugar: f.lugar.value.trim(), descripcion: f.descripcion.value.trim(),
       avisos: [...dlg.querySelectorAll('[data-aviso].activo')].map((b) => +b.dataset.aviso),
     };
     const boton = f.querySelector('[type=submit]'); boton.disabled = true;
-    try {
-      if (e._google) await actualizarEnGoogle(e.googleId, fila);
-      else if (e._propio) {
-        await datos.actualizar('eventos', e._propio, fila);
-        if (e.googleId) actualizarEnGoogle(e.googleId, fila).catch(() => {});
-      } else {
-        const nuevoEv = await datos.crear('eventos', fila);
-        subirAGoogle(nuevoEv).then((googleId) => googleId && datos.actualizar('eventos', nuevoEv.id, { googleId }));
-      }
-    } catch (err) { boton.disabled = false; alert(err.message); return; }
+    try { await guardarFila(e, fila); } catch (err) { boton.disabled = false; alert(err.message); return; }
     celebrar(boton, 'pequeno');
     dlg.close(); estado.fecha = deIso(fila.fecha); await cargarEventos(); pintar();
   };
