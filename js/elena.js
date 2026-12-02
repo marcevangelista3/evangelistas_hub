@@ -5,7 +5,7 @@
      peso o gastos.
    ========================================================= */
 import { iso, deIso, sumarDias, objetivos, pesos, apuntarPeso } from './registro.js';
-import { crearEvento, eventos } from './agenda.js';
+import { crearEvento, eventos, finDe, esLargo } from './agenda.js';
 import { TIPOS } from './tipos.js';
 import { alimentos, buscarAlimento, anadirAlimento, anadirAComida, totalesDia } from './nutricion.js';
 import * as E from './entrenos.js';
@@ -18,9 +18,9 @@ const r0 = (v) => Math.round(v);
 export async function contexto() {
   const hoy = new Date();
   const p = [`Hoy es ${fLarga.format(hoy)} (${iso(hoy)}), son las ${hoy.toTimeString().slice(0, 5)}.`];
-  const prox = eventos().filter((e) => e.fecha >= iso(hoy) && e.fecha <= iso(sumarDias(hoy, 21)))
+  const prox = eventos().filter((e) => finDe(e) >= iso(hoy) && e.fecha <= iso(sumarDias(hoy, 21)))
     .sort((a, b) => (a.fecha + (a.ini || '')).localeCompare(b.fecha + (b.ini || ''))).slice(0, 30);
-  p.push(prox.length ? 'Calendario de las próximas 3 semanas:\n' + prox.map((e) => `- ${e.fecha}${e.ini ? ' ' + e.ini : ''}: ${e.titulo} (${TIPOS[e.tipo]?.nombre || e.tipo}${e.hecha ? ', hecho' : ''})`).join('\n') : 'Calendario: nada en las próximas 3 semanas.');
+  p.push(prox.length ? 'Calendario de las próximas 3 semanas:\n' + prox.map((e) => `- ${e.fecha}${e.ini ? ' ' + e.ini : ''}${esLargo(e) ? ` hasta ${finDe(e)}${e.fin ? ' ' + e.fin : ''}` : ''}: ${e.titulo} (${TIPOS[e.tipo]?.nombre || e.tipo}${e.hecha ? ', hecho' : ''})`).join('\n') : 'Calendario: nada en las próximas 3 semanas.');
   const t = totalesDia(), O = objetivos();
   p.push(`Dieta de hoy: ${r0(t.kcal)} de ${O.kcal} kcal, proteína ${r0(t.p)}/${O.prot} g, carbohidratos ${r0(t.c)}/${O.carb} g, grasas ${r0(t.g)}/${O.gras} g.`);
   p.push('Alimentos conocidos: ' + Object.keys(alimentos()).join(', ') + '.');
@@ -51,7 +51,7 @@ export async function contexto() {
 export function describir({ nombre, args: a }) {
   const cuando = (f) => (!f || f === iso() ? 'hoy' : f === iso(sumarDias(new Date(), 1)) ? 'mañana' : fCorta.format(deIso(f)));
   switch (nombre) {
-    case 'crear_evento': return { icono: 'calendario', texto: `${TIPOS[a.tipo]?.nombre || 'Evento'}: ${a.titulo}`, detalle: `${cuando(a.fecha)}${a.ini ? ' a las ' + a.ini : ''}${a.importancia === 'alta' ? ' · importante' : ''}` };
+    case 'crear_evento': return { icono: 'calendario', texto: `${TIPOS[a.tipo]?.nombre || 'Evento'}: ${a.titulo}`, detalle: `${a.fecha_fin && a.fecha_fin > (a.fecha || iso()) ? `de ${cuando(a.fecha)} a ${cuando(a.fecha_fin)}` : cuando(a.fecha)}${a.ini ? ' a las ' + a.ini : ''}${a.importancia === 'alta' ? ' · importante' : ''}` };
     case 'anadir_comida': return { icono: 'dieta', texto: `${a.alimento} · ${r0(a.gramos)} g`, detalle: `${a.comida}${a.fecha && a.fecha !== iso() ? ' de ' + cuando(a.fecha) : ''} · ${r0((a.kcal_100g * a.gramos) / 100)} kcal` };
     case 'registrar_entreno': return { icono: 'fitness', texto: `Entreno: ${a.nombre}`, detalle: `${cuando(a.fecha)} · ${r0(a.minutos || 60)} min${a.ejercicios?.length ? ` · ${a.ejercicios.length} ejercicios` : ''}` };
     case 'registrar_peso': return { icono: 'grafico', texto: `Peso: ${String(a.kg).replace('.', ',')} kg`, detalle: cuando(a.fecha) };
@@ -64,7 +64,7 @@ export function describir({ nombre, args: a }) {
 export async function aplicar({ nombre, args: a }) {
   const fecha = /^\d{4}-\d{2}-\d{2}$/.test(a.fecha || '') ? a.fecha : iso();
   switch (nombre) {
-    case 'crear_evento': crearEvento({ ...a, fecha, importancia: a.importancia || (['tarea', 'examen'].includes(a.tipo) ? 'alta' : 'media') }); break;
+    case 'crear_evento': crearEvento({ ...a, fecha, fechaFin: a.fecha_fin, importancia: a.importancia || (['tarea', 'examen'].includes(a.tipo) ? 'alta' : 'media') }); break;
     case 'anadir_comida': {
       const clave = buscarAlimento(a.alimento) || anadirAlimento(cap(a.alimento), [a.kcal_100g, a.proteina_100g, a.carbos_100g, a.grasas_100g]);
       anadirAComida(a.comida || 'Comida', clave, +a.gramos || 100, fecha); break;

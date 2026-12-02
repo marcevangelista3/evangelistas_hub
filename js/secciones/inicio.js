@@ -5,7 +5,7 @@ import { contador, barraProgreso, anillo } from '../graficos.js';
 import { totalesDia } from '../nutricion.js';
 import { objetivos, iso, sumarDias } from '../registro.js';
 import { celebrar, felicitar } from '../celebrar.js';
-import { prioridades, marcarHecha, crearEvento, eventos as listaEventos } from '../agenda.js';
+import { prioridades, marcarHecha, crearEvento, eventos as listaEventos, cubre, finDe, esLargo } from '../agenda.js';
 import { TIPOS } from '../tipos.js';
 import { movimientosGuardados } from '../importar.js';
 import * as E from '../entrenos.js';
@@ -76,7 +76,7 @@ function htmlPrioridades() {
       <li data-tarea="${p.id}" class="${p.hecha ? 'hecha' : ''}" style="--j:${j}">
         <span class="prioridad" style="background:${COLOR_IMP[p.importancia] || COLOR_IMP.media}" title="Importancia ${p.importancia || 'media'}"></span>
         <button class="check" aria-label="Marcar como hecha">${icono('tareas')}</button>
-        <div class="principal"><strong>${esc(p.titulo)}</strong><small>${p.atrasada ? `Era para el ${fDia.format(new Date(p.fecha + 'T12:00'))}` : p.todoElDia || !p.ini ? 'Hoy' : `${p.ini}${p.fin ? ' – ' + p.fin : ''}`}${p.lugar ? ' · ' + esc(p.lugar) : ''}</small></div>
+        <div class="principal"><strong>${esc(p.titulo)}</strong><small>${p.atrasada ? `Era para el ${fDia.format(new Date(finDe(p) + 'T12:00'))}` : esLargo(p) ? hastaCuando(p) : p.todoElDia || !p.ini ? 'Hoy' : `${p.ini}${p.fin ? ' – ' + p.fin : ''}`}${p.lugar ? ' · ' + esc(p.lugar) : ''}</small></div>
         <span class="etq ${p.atrasada ? 'atrasada' : `c-${TIPOS[p.tipo]?.color || p.color}`}">${p.atrasada ? 'Atrasada' : TIPOS[p.tipo]?.nombre.split(' ')[0] || 'Importante'}</span>
       </li>`).join('')}</ul>` : '<p class="vacio-inicio">Nada pendiente para hoy. Los recordatorios, entregas y exámenes del calendario aparecen aquí el día que tocan.</p>';
   return `${items}
@@ -89,19 +89,25 @@ function htmlPrioridades() {
 }
 
 /* ---------- Próximos eventos ---------- */
+/** Texto de un evento de varios días: «Hasta el miércoles 9» o «Del lunes 7 al miércoles 9» */
+function hastaCuando(e) {
+  const f = (d) => fDia.format(new Date(d + 'T12:00'));
+  return e.fecha <= iso() ? `Hasta el ${f(finDe(e))}${e.fin && !e.todoElDia ? ' · ' + e.fin : ''}` : `Del ${f(e.fecha)} al ${f(finDe(e))}`;
+}
+
 function htmlEventos() {
   const hoy = iso(), manana = iso(sumarDias(new Date(), 1)), ahora = new Date().toTimeString().slice(0, 5);
   const orden = (a, b) => (a.todoElDia ? '' : a.ini || '').localeCompare(b.todoElDia ? '' : b.ini || '');
   const todos = listaEventos();
-  const deHoy = todos.filter((e) => e.fecha === hoy && (e.todoElDia || !e.fin || e.fin > ahora)).sort(orden);
-  const deManana = todos.filter((e) => e.fecha === manana).sort(orden).slice(0, 3);
+  const deHoy = todos.filter((e) => cubre(e, hoy) && (e.todoElDia || !e.fin || finDe(e) > hoy || e.fin > ahora)).sort(orden);
+  const deManana = todos.filter((e) => cubre(e, manana) && !deHoy.includes(e)).sort(orden).slice(0, 3);
   if (!deHoy.length && !deManana.length) {
     const sig = todos.filter((e) => e.fecha > manana).sort((a, b) => (a.fecha + (a.ini || '')).localeCompare(b.fecha + (b.ini || '')))[0];
     return `<p class="vacio-inicio">No tienes nada más hoy ni mañana.${sig ? ` Lo siguiente: <b>${esc(sig.titulo)}</b>, ${fDia.format(new Date(sig.fecha + 'T12:00'))}.` : ''}</p>`;
   }
   const evento = (e, j, cuando = '') => `
     <div class="evento" style="--j:${j}"><span class="barra-color" style="background:var(--${e.color}-f)"></span>
-      <div><strong>${esc(e.titulo)}${e.importancia === 'alta' ? ' · importante' : ''}</strong><small>${cuando}${e.todoElDia || !e.ini ? 'Todo el día' : `${e.ini} – ${e.fin}`}${e.lugar ? ' · ' + esc(e.lugar) : ''}</small></div></div>`;
+      <div><strong>${esc(e.titulo)}${e.importancia === 'alta' ? ' · importante' : ''}</strong><small>${cuando}${esLargo(e) ? hastaCuando(e) : e.todoElDia || !e.ini ? 'Todo el día' : `${e.ini} – ${e.fin}`}${e.lugar ? ' · ' + esc(e.lugar) : ''}</small></div></div>`;
   return `<div class="tiempo">
       ${deHoy.length ? deHoy.map((e, j) => evento(e, j)).join('') : '<p class="vacio-inicio">No te queda nada más hoy.</p>'}
       ${deManana.map((e, j) => evento(e, j + deHoy.length, 'Mañana · ')).join('')}

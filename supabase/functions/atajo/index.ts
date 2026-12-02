@@ -53,7 +53,7 @@ async function subirAGoogle(userId: string, e: any) {
     const ev = {
       summary: e.titulo, location: e.lugar || "", description: "",
       start: e.todoElDia ? { date: e.fecha } : { dateTime: `${e.fecha}T${e.ini}:00`, timeZone: ZONA },
-      end: e.todoElDia ? { date: sumarDias(e.fecha, 1) } : { dateTime: `${e.fecha}T${e.fin}:00`, timeZone: ZONA },
+      end: e.todoElDia ? { date: sumarDias(e.fechaFin || e.fecha, 1) } : { dateTime: `${e.fechaFin || e.fecha}T${e.fin}:00`, timeZone: ZONA },
       extendedProperties: { private: { hubTipo: e.tipo, hubImportancia: e.importancia, hubColor: e.color } },
     };
     const r = await (await fetch("https://www.googleapis.com/calendar/v3/calendars/primary/events", { method: "POST", headers: { Authorization: `Bearer ${t.access_token}`, "Content-Type": "application/json" }, body: JSON.stringify(ev) })).json();
@@ -72,16 +72,17 @@ async function aplicar(userId: string, nombre: string, a: any): Promise<string> 
     case "crear_evento": {
       const tipo = COLOR[a.tipo] ? a.tipo : "recordatorio";
       const ini = /^\d{2}:\d{2}$/.test(a.ini || "") ? a.ini : "";
+      const fechaFin = typeof a.fecha_fin === "string" && /^\d{4}-\d{2}-\d{2}$/.test(a.fecha_fin) && a.fecha_fin > fecha ? a.fecha_fin : "";
       const e: any = {
-        id: crypto.randomUUID(), creado: new Date().toISOString(), titulo: String(a.titulo || "Sin título").trim(), fecha, todoElDia: !ini,
-        ini, fin: ini ? (/^\d{2}:\d{2}$/.test(a.fin || "") && a.fin > ini ? a.fin : masUnaHora(ini)) : "",
+        id: crypto.randomUUID(), creado: new Date().toISOString(), titulo: String(a.titulo || "Sin título").trim(), fecha, fechaFin, todoElDia: !ini,
+        ini, fin: ini ? (/^\d{2}:\d{2}$/.test(a.fin || "") && (fechaFin || a.fin > ini) ? a.fin : masUnaHora(ini)) : "",
         tipo, color: COLOR[tipo], importancia: a.importancia || (["tarea", "examen"].includes(tipo) ? "alta" : "media"),
         lugar: a.lugar || "", descripcion: "", avisos: ini ? [30] : ["recordatorio", "tarea", "examen"].includes(tipo) ? [0] : [],
       };
       const googleId = await subirAGoogle(userId, e);
       if (googleId) e.googleId = googleId;
       await escribir(userId, "hub:eventos", [...await leer(userId, "hub:eventos", []), e]);
-      return `${NOMBRE[tipo]} «${e.titulo}» ${cuando(fecha)}${ini ? ` a las ${ini}` : ""}`;
+      return `${NOMBRE[tipo]} «${e.titulo}» ${fechaFin ? `de ${cuando(fecha)} a ${cuando(fechaFin)}` : cuando(fecha)}${ini ? ` a las ${ini}` : ""}`;
     }
     case "anadir_comida": {
       const alimentos = await leer(userId, "hub:alimentos", {});
@@ -128,7 +129,7 @@ const N = (description: string) => ({ type: "NUMBER", description });
 const FECHA = S("Fecha AAAA-MM-DD. Si no se dice, hoy.");
 const HERRAMIENTAS = [{ functionDeclarations: [
   { name: "crear_evento", description: "Apunta en el calendario un recordatorio, entrega, examen, cita, clase o evento.", parameters: { type: "OBJECT", properties: {
-    titulo: S("Título corto."), fecha: FECHA, ini: S("Hora de inicio HH:MM, solo si se dice."), fin: S("Hora de fin HH:MM, solo si se dice."),
+    titulo: S("Título corto."), fecha: FECHA, fecha_fin: S("Último día AAAA-MM-DD si dura varios días (viaje de lunes a miércoles: fecha = lunes, fecha_fin = miércoles). Omitir si es de un día."), ini: S("Hora de inicio HH:MM, solo si se dice."), fin: S("Hora de fin HH:MM, solo si se dice."),
     tipo: S("Tipo", { enum: ["recordatorio", "tarea", "examen", "cita", "clase", "evento", "deporte"] }), importancia: S("Importancia", { enum: ["baja", "media", "alta"] }), lugar: S("Lugar, si se dice."),
   }, required: ["titulo", "fecha", "tipo"] } },
   { name: "anadir_comida", description: "Apunta un alimento que ha comido. Una llamada por alimento, con gramos y valores por 100 g estimados.", parameters: { type: "OBJECT", properties: {

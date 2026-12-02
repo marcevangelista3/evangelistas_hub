@@ -149,7 +149,6 @@
 .resumen-chip b { font-family: var(--f-titulo); font-size: 1rem; }
 .cal-cuerpo { max-height: 560px; overflow-y: auto; }
 .horas-todo { font-size: 0.65rem; color: var(--tenue); text-align: right; padding: 6px 8px 0 0; }
-.cal-todo-dia { border-left: 1px solid var(--linea); padding: 3px; display: flex; flex-direction: column; gap: 3px; min-height: 28px; border-bottom: 1px solid var(--linea); }
 .pildora { display: block; font-size: 0.7rem; font-weight: 600; padding: 3px 7px; border-radius: 7px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; transition: transform .2s; }
 .pildora:hover { transform: translateX(2px); }
 .semana-cab [data-dia] { cursor: pointer; }
@@ -158,14 +157,44 @@
 .un-dia .ev strong { font-size: 0.9rem; }
 .cal-scroll.un-dia .semana { min-width: 0; }
 
-.cal-mes { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.cal-mes { display: flex; flex-direction: column; gap: 4px; }
+.cal-mes-cab { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
 .cal-mes-ds { font-size: 0.72rem; color: var(--tenue); text-align: center; padding-bottom: 4px; }
-.cal-mes-d { min-height: 96px; border-radius: 12px; background: var(--linea); padding: 5px; display: flex; flex-direction: column; gap: 3px; cursor: pointer; min-width: 0; animation: entrar .4s var(--curva) both; animation-delay: calc(100ms + var(--j) * 10ms); transition: background .2s; }
+/* Cada semana es una rejilla: las celdas ocupan todo el alto y los eventos van por filas encima, cruzando días */
+.cal-mes-sem { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); grid-template-rows: 30px repeat(3, 21px) minmax(16px, 1fr); column-gap: 4px; row-gap: 2px; min-height: 108px; }
+.cal-mes-sem > .pildora { margin: 0 4px; z-index: 1; align-self: center; }
+.cal-mes-d { grid-row: 1 / -1; border-radius: 12px; background: var(--linea); padding: 5px; cursor: pointer; min-width: 0; animation: entrar .4s var(--curva) both; animation-delay: calc(100ms + var(--j) * 10ms); transition: background .2s, box-shadow .2s; }
 .cal-mes-d:hover { background: color-mix(in srgb, var(--acento) 60%, transparent); }
 .cal-mes-d.fuera { opacity: .45; }
 .cal-mes-d .num { font-size: 0.78rem; font-weight: 700; width: 24px; height: 24px; display: grid; place-items: center; border-radius: 50%; }
 .cal-mes-d.hoy .num { background: var(--acento-m); color: #fff; }
-.cal-mes-d .mas { font-size: 0.68rem; color: var(--suave); font-weight: 600; padding-left: 4px; }
+.cal-mes-sem > .mas { grid-row: 5; z-index: 1; font-size: 0.68rem; color: var(--suave); font-weight: 600; padding: 0 8px 4px; cursor: pointer; align-self: end; }
+/* Eventos de varios días: barra continua, con el borde recto si sigue en la semana anterior o siguiente */
+.pildora.larga { border-radius: 7px; }
+.cal-mes-sem > .pildora.corte-izq, .cal-todo > .pildora.corte-izq { margin-left: 0; border-top-left-radius: 0; border-bottom-left-radius: 0; }
+.cal-mes-sem > .pildora.corte-der, .cal-todo > .pildora.corte-der { margin-right: 0; border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.cal-todo { grid-column: 2 / -1; display: grid; row-gap: 3px; padding: 3px 0; border-bottom: 1px solid var(--linea); min-height: 28px; }
+.cal-todo-celda { grid-row: 1 / -1; border-left: 1px solid var(--linea); transition: background .2s; }
+.cal-todo > .pildora { margin: 0 3px; z-index: 1; align-self: center; }
+
+/* Arrastrar */
+.cal-mes, .cal-scroll { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.cal-mes-d.destino, .cal-todo-celda.destino { background: color-mix(in srgb, var(--acento-m) 28%, transparent); box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--acento-m) 55%, transparent); }
+.arrastrando, .arrastrando * { cursor: grabbing !important; }
+.arrastrando .pildora:hover, .arrastrando .ev:hover { transform: none; }
+.origen-arrastre { opacity: .35; }
+.fantasma { position: fixed !important; z-index: 100; pointer-events: none; box-shadow: 0 14px 30px rgba(0, 0, 0, .18); opacity: .95; animation: none !important; transition: none !important; border-radius: 10px; }
+.ev-previa { position: absolute; left: 3px; right: 3px; z-index: 4; border-radius: 10px; padding: 5px 7px; font-size: 0.72rem; line-height: 1.25; overflow: hidden; pointer-events: none; border-left: 3px solid currentColor; box-shadow: 0 10px 24px rgba(0, 0, 0, .14); }
+.ev-previa strong { display: block; font-weight: 700; font-size: 0.75rem; }
+.ev-previa.nuevo { background: color-mix(in srgb, var(--acento) 85%, transparent); color: var(--acento-f); border: 2px dashed color-mix(in srgb, var(--acento-m) 70%, transparent); }
+.etq-arrastre { position: fixed; left: 0; top: 0; z-index: 101; pointer-events: none; padding: 6px 12px; border-radius: 999px; font-size: 0.8rem; font-weight: 700; white-space: nowrap; }
+.cal-aviso { display: flex; align-items: center; gap: 12px; left: 16px; right: 16px; margin: 0 auto; transform: none; width: max-content; max-width: calc(100% - 32px); }
+.cal-aviso span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cal-aviso .boton { flex: none; }
+.cal-aviso .boton { padding: 6px 12px; }
+.fechas-ev { gap: 8px; }
+.fechas-ev label { display: flex; flex-direction: column; gap: 4px; flex: 1; min-width: 0; font-size: 0.78rem; }
+.form-evento .fechas-ev .campo { width: 100%; }
 .mini-mes .d { cursor: pointer; }
 .mini-mes .d.sel { outline: 2px solid var(--acento-m); outline-offset: 1px; }
 .clicable { cursor: pointer; }
@@ -185,8 +214,10 @@ textarea.campo { resize: vertical; font: inherit; }
   .cal-vistas { width: 100%; }
   .cal-nav { width: 100%; }
   .cal-nav strong { margin-left: auto; font-size: 0.9rem; }
-  .cal-mes-d { min-height: 64px; padding: 3px; }
-  .cal-mes-d .pildora { font-size: 0; height: 6px; padding: 0; border-radius: 3px; }
+  .cal-mes-sem { grid-template-rows: 28px repeat(3, 7px) minmax(14px, 1fr); column-gap: 3px; min-height: 76px; }
+  .cal-mes-d { padding: 3px; }
+  .cal-mes-sem > .pildora { font-size: 0; height: 6px; padding: 0; border-radius: 3px; margin: 0 3px; }
+  .cal-mes-sem > .mas { font-size: 0.6rem; padding: 0 4px 3px; }
   .cal-cuerpo { max-height: 60vh; }
 }
 
