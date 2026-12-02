@@ -148,11 +148,11 @@ async function elena(userId: string, texto: string) {
   const clave = Deno.env.get("GEMINI_API_KEY");
   if (!clave) return "Aún falta la clave de Gemini en Supabase.";
   const h = hoy();
-  const eventos = (await leer(userId, "hub:eventos", [])).filter((e: any) => e.fecha >= h && e.fecha <= sumarDias(h, 21))
+  const eventos = (await leer(userId, "hub:eventos", [])).filter((e: any) => (e.fechaFin || e.fecha) >= h && e.fecha <= sumarDias(h, 21))
     .sort((a: any, b: any) => (a.fecha + (a.ini || "")).localeCompare(b.fecha + (b.ini || ""))).slice(0, 25);
   const rutinas = (await leer(userId, "hub:rutinas", [])).map((r: any) => r.nombre);
   const contexto = [`Hoy es ${fLarga(h)} (${h}), son las ${horaAhora()}.`,
-    eventos.length ? "Calendario próximo:\n" + eventos.map((e: any) => `- ${e.fecha}${e.ini ? " " + e.ini : ""}: ${e.titulo} (${e.tipo}${e.hecha ? ", hecho" : ""})`).join("\n") : "Calendario: nada en 3 semanas.",
+    eventos.length ? "Calendario próximo:\n" + eventos.map((e: any) => `- ${e.fecha}${e.ini ? " " + e.ini : ""}${e.fechaFin > e.fecha ? ` hasta ${e.fechaFin}` : ""}: ${e.titulo} (${e.tipo}${e.hecha ? ", hecho" : ""})`).join("\n") : "Calendario: nada en 3 semanas.",
     rutinas.length ? `Rutinas: ${rutinas.join(", ")}.` : ""].join("\n");
   const peticion = {
     systemInstruction: { parts: [{ text: SISTEMA + "\n\nDatos de la app:\n" + contexto }] },
