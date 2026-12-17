@@ -18,7 +18,7 @@ export const CAT_PREDET = { examen: 60, actividad: 40 };
 /* ---------- Ajustes (se sincronizan) ---------- */
 export function ajustesNotas() {
   const a = leer(K.aj, {}) || {};
-  return { asig: a.asig || {}, items: a.items || {}, manual: { asignaturas: a.manual?.asignaturas || [], notas: a.manual?.notas || [] } };
+  return { asig: a.asig || {}, items: a.items || {}, manual: { asignaturas: a.manual?.asignaturas || [], notas: a.manual?.notas || [] }, tri: a.tri };
 }
 export function cambiarNotas(f) { const a = ajustesNotas(); f(a); escribir(K.aj, a); }
 export const ajusteAsig = (id, cambios) => cambiarNotas((a) => { a.asig[id] = { ...(a.asig[id] || {}), ...cambios }; });
@@ -37,13 +37,71 @@ export function borrarAsignatura(id) {
   });
 }
 export function guardarNotaManual(n) {
+  let id;
   cambiarNotas((a) => {
     const i = a.manual.notas.findIndex((x) => x.id === n.id);
     const fila = { id: n.id || 'n' + nuevoId(), asig: n.asig, tipo: n.tipo, nombre: n.nombre.trim().slice(0, 80), nota: n.nota, fecha: n.fecha || new Date().toISOString() };
     if (i >= 0) a.manual.notas[i] = { ...a.manual.notas[i], ...fila }; else a.manual.notas.push(fila);
+    id = fila.id;
   });
+  return id;
 }
 export const borrarNotaManual = (id) => cambiarNotas((a) => { a.manual.notas = a.manual.notas.filter((x) => x.id !== id); delete a.items[id]; });
+
+/* ---------- Trimestres ----------
+   hub:notas.tri = { actual: 2, inicio: { 2: '2026-12-17', 3: … } }
+   Cada nota tiene su trimestre en items[id].tri. Si no lo tiene, va por
+   la fecha en que salió (antes del inicio del 2.º → 1.º, etc.) y, si aún
+   está pendiente, al trimestre en curso. */
+export const TRIMESTRES = [1, 2, 3];
+export const nombreTri = (t) => `${t}.º trimestre`;
+const hoy = () => new Date().toLocaleDateString('sv-SE');
+/** Trimestre aproximado por calendario escolar (solo para empezar) */
+function triPorCalendario(d = new Date()) {
+  const m = d.getMonth() + 1;
+  if (m >= 9 && (m < 12 || d.getDate() < 15)) return 1;
+  if (m === 12 || m <= 3) return 2;
+  return m <= 6 ? 3 : 1;
+}
+export function trimestres() {
+  const t = ajustesNotas().tri;
+  return { actual: t?.actual || triPorCalendario(), inicio: t?.inicio || {} };
+}
+function triDe(iso, T) {
+  if (!iso) return T.actual;
+  const d = String(iso).slice(0, 10);
+  if (T.inicio[3] && d >= T.inicio[3]) return 3;
+  if (T.inicio[2] && d >= T.inicio[2]) return 2;
+  return 1;
+}
+/** La primera vez: lo que ya había se queda archivado en el 1.º trimestre */
+export function prepararTrimestres() {
+  if (ajustesNotas().tri) return;
+  cambiarNotas((a) => {
+    const actual = triPorCalendario();
+    a.tri = { actual, inicio: actual > 1 ? { [actual]: hoy() } : {} };
+    if (actual === 1) return;
+    const ids = [...(moodle()?.conectado ? (moodle().notas || []).map((n) => 'm' + n.item_id) : []), ...a.manual.notas.map((n) => n.id)];
+    ids.forEach((id) => { a.items[id] = { tri: 1, ...(a.items[id] || {}) }; });
+  });
+}
+/** Cambia el trimestre en curso. Las notas que van «por fecha» se quedan donde están. */
+export function empezarTrimestre(t) {
+  const fijar = asignaturas({ ocultas: true }).flatMap((x) => x.items).filter((i) => !i.triFijo);
+  cambiarNotas((a) => {
+    fijar.forEach((i) => { a.items[i.id] = { ...(a.items[i.id] || {}), tri: i.tri }; });
+    const T = a.tri || { inicio: {} };
+    if (t > (T.actual || 1) && !T.inicio?.[t]) T.inicio = { ...(T.inicio || {}), [t]: hoy() };
+    a.tri = { ...T, actual: t };
+  });
+}
+export const moverNotas = (ids, t) => cambiarNotas((a) => ids.forEach((id) => { a.items[id] = { ...(a.items[id] || {}), tri: t }; }));
+/** Media de cada trimestre y final (media de los trimestres con nota) */
+export function mediasCurso(a) {
+  const por = TRIMESTRES.map((t) => calcular({ ...a, items: a.items.filter((i) => i.tri === t) }).media);
+  const con = por.filter((x) => x != null);
+  return { por, final: con.length ? con.reduce((s, x) => s + x, 0) / con.length : null };
+}
 
 /* ---------- Moodle (servidor) ---------- */
 export const moodle = () => leer(K.cache, null);
@@ -69,8 +127,8 @@ export function sincronizarMoodle(forzar = false) {
 /* ---------- Modelo unido: asignaturas con sus notas ---------- */
 /** «2DAM - Acceso a Datos (25/26)» → «Acceso a Datos» */
 const limpiarCurso = (t) => t.replace(/^\s*[^\s-–]{1,10}\s*[-–:]\s+/, '').replace(/\s*[([]?\s*(20)?\d{2}\s*[/-]\s*(20)?\d{2}\s*[)\]]?\s*$/, '').trim() || t;
-export function asignaturas({ ocultas = false } = {}) {
-  const aj = ajustesNotas(), m = moodle();
+export function asignaturas({ ocultas = false, tri = null } = {}) {
+  const aj = ajustesNotas(), m = moodle(), T = trimestres();
   const lista = [], porId = new Map();
   const asig = (id, nombre, origen) => {
     if (porId.has(id)) return porId.get(id);
@@ -83,6 +141,7 @@ export function asignaturas({ ocultas = false } = {}) {
     // notaManual: nota corregida a mano encima de la de Moodle (null = pendiente)
     const editada = base.origen === 'moodle' && c.notaManual !== undefined;
     return { ...base, id, original: base.nombre, nombre: c.nombre || base.nombre, tipo: c.tipo || base.tipo || 'actividad', peso: c.peso, oculto: !!c.oculto,
+      tri: c.tri || triDe(base.publicada, T), triFijo: !!c.tri,
       notaMoodle: base.origen === 'moodle' ? base.nota : undefined, nota: editada ? c.notaManual : base.nota, editada };
   };
   if (m?.conectado) for (const n of m.notas || []) {
@@ -94,6 +153,7 @@ export function asignaturas({ ocultas = false } = {}) {
     const a = porId.get(n.asig); if (!a) continue;
     a.items.push(item(n.id, { nombre: n.nombre, tipo: n.tipo, nota: n.nota == null ? null : Number(n.nota), publicada: n.fecha, origen: 'manual' }));
   }
+  if (tri) lista.forEach((a) => { a.items = a.items.filter((i) => i.tri === tri); });
   return lista.filter((a) => ocultas || !a.oculta);
 }
 
