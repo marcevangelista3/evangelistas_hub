@@ -66,3 +66,29 @@ button.nt-grupo-t { width: 100%; border: 0; background: none; padding: 4px 2px; 
   .nt-selector .chip-opcion { white-space: nowrap; }
   .nt-media.grande { font-size: 2.2rem; }
 }
+
+/* Trimestres */
+.nt-tri { margin-bottom: 16px; max-width: 560px; }
+.nt-tri button { white-space: nowrap; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.nt-curso-res { display: flex; align-items: flex-end; justify-content: space-between; gap: 18px; flex-wrap: wrap; }
+.nt-curso-tris { display: flex; gap: 10px; flex-wrap: wrap; }
+.nt-curso-tris > div { display: flex; flex-direction: column; gap: 2px; min-width: 110px; padding: 10px 14px; border-radius: 16px; background: var(--cristal); border: 1px solid var(--linea); }
+.nt-curso-tris .nt-media { font-size: 1.35rem; }
+.nt-en-curso { width: 7px; height: 7px; border-radius: 50%; background: var(--menta-f); }
+.nt-aviso-tri { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 12px 16px; margin-bottom: 16px; border-radius: 18px; background: var(--cristal); border: 1px solid var(--linea); font-size: .88rem; color: var(--suave); }
+.nt-mover { margin-top: 10px; width: 100%; }
+.nt-tabla { display: flex; flex-direction: column; }
+.nt-tabla-f { display: grid; grid-template-columns: minmax(0, 1fr) repeat(4, 58px); align-items: center; gap: 6px; padding: 8px 0; border-top: 1px solid var(--linea); }
+.nt-tabla-f > span:not(.nt-tabla-nom) { text-align: center; }
+.nt-tabla-f .nt-nota { min-width: 0; display: inline-block; width: 52px; padding: 4px 0; font-size: .85rem; }
+.nt-tabla-cab { border-top: 0; font-size: .7rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--tenue); }
+.nt-tabla-nom { font-weight: 600; font-size: .9rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nt-final { font: 800 1.05rem var(--f-titulo); }
+.nt-final.bien { color: var(--menta-f); } .nt-final.med { color: var(--limon-f); } .nt-final.mal { color: var(--rosa-f); }
+@media (max-width: 600px) {
+  .nt-tri-largo { display: none; }
+  .nt-curso-tris { width: 100%; flex-wrap: nowrap; }
+  .nt-curso-tris > div { flex: 1; min-width: 0; padding: 8px 10px; }
+  .nt-tabla-f { grid-template-columns: minmax(0, 1fr) repeat(4, 44px); gap: 4px; }
+  .nt-tabla-f .nt-nota { width: 42px; font-size: .78rem; }
+}
